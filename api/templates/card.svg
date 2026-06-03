@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  width="{{ width }}" height="{{ height }}"
+  viewBox="0 0 {{ width }} {{ height }}" preserveAspectRatio="xMidYMid meet">
+  <title>{{ name }} | Codeforces Stats</title>
+  <style>
+    svg {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Ubuntu', sans-serif;
+      color: #{{ theme.text_color }};
+    }
+
+    #background {
+      width: calc(100% - 1px);
+      height: calc(100% - 1px);
+      fill: #{{ theme.bg_color }};
+      stroke: #{{ theme.border_color }};
+      stroke-width: 1;
+      rx: 12px;
+      ry: 12px;
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      color: inherit;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-name {
+      font-size: 18px;
+      font-weight: 700;
+      color: #{{ theme.title_color }};
+      letter-spacing: 0.3px;
+    }
+
+    .rank-badge {
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: 0.04em;
+      background: {{ rankColor }};
+      box-shadow: 0 5px 12px rgba(0, 0, 0, 0.12);
+    }
+
+    .profile {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .avatar {
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      border: 2px solid #e6e6e6;
+      object-fit: cover;
+      background: #f5f7fb;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.08);
+      flex-shrink: 0;
+    }
+
+    .avatar-placeholder {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 700;
+      color: {{ rankColor }};
+    }
+
+    .profile-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .profile-name {
+      font-size: 24px;
+      font-weight: 700;
+      color: {{ rankColor }};
+      line-height: 1.2;
+    }
+
+    .profile-meta {
+      font-size: 13px;
+      color: #8b919d;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    .stat {
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(4px);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      letter-spacing: 0;
+      color: #8b919d;
+      font-weight: 600;
+    }
+
+    .stat-value {
+      font-size: 20px;
+      font-weight: 600;
+      color: #{{ theme.text_color }};
+    }
+
+    .stat-value.highlight {
+      color: {{ rankColor }};
+    }
+  </style>
+  <g>
+    <rect x="0.5" y="0.5" id="background" />
+    <foreignObject x="20" y="20" width="{{ width - 40 }}" height="{{ height - 40 }}">
+      <div xmlns="http://www.w3.org/1999/xhtml" class="card">
+        <div class="header">
+          <div class="brand">
+            <svg xmlns="http://www.w3.org/2000/svg" class="logo" width="28" height="24"
+              viewBox="0 0 29 25" fill="none">
+              <rect y="6" width="7" height="18.125" rx="2" fill="#FFC107" />
+              <rect x="22" y="10.125" width="7" height="14" rx="2" fill="#F44336" />
+              <rect x="11" width="7" height="24.125" rx="2" fill="#2196F3" />
+            </svg>
+            <span class="brand-name">CodeForces</span>
+          </div>
+          <span class="rank-badge">{{ rank }}</span>
+        </div>
+        <div class="profile">
+          {% if avatar %}
+          <img class="avatar avatar-image" src="{{ avatar }}" alt="{{ name }} avatar" />
+          {% else %}
+          <div class="avatar avatar-placeholder">
+            {{ name[0:1]|upper }}
+          </div>
+          {% endif %}
+          <div class="profile-info">
+            <span class="profile-name">{{ name }}</span>
+            <span class="profile-meta">{{ contestsCount }} rated contests · {{ problemsSolved }} problems solved</span>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-label">Rating</span>
+            <span class="stat-value highlight">{{ rating }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Max Rating</span>
+            <span class="stat-value highlight">{{ maxRating }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Rated Contests</span>
+            <span class="stat-value">{{ contestsCount }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Problems Solved</span>
+            <span class="stat-value">{{ problemsSolved }}</span>
+          </div>
+        </div>
+      </div>
+    </foreignObject>
+  </g>
+</svg>
