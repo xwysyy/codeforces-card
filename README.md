@@ -2,23 +2,19 @@
 
 English | [中文](README_zh.md)
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Vercel](https://img.shields.io/badge/Vercel-deploy-000000?logo=vercel)](https://vercel.com/)
 
-Render any Codeforces user's stats as an embeddable SVG — a compact rating badge or a full profile card. No token required; data comes from the public Codeforces API.
+Embed Codeforces stats as an SVG rating badge or profile card. The service uses the public Codeforces API and requires no token.
 
 ## Preview
-
-Badge — embed it directly in Markdown:
 
 ![badge](assets/badge.svg)
 
 ```markdown
 ![](https://<your-deployment>.vercel.app/badge?user=<handle>)
 ```
-
-Card:
 
 ![card](assets/card.png)
 
@@ -27,10 +23,12 @@ Card:
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/badge?user=<handle>` | Shields-style rating badge (SVG) |
-| `GET` | `/card?user=<handle>` | Profile card: rating, max rating, rank, rated contests, problems solved (SVG) |
+| `GET` | `/card?user=<handle>` | SVG profile card with rating, max rating, rank, rated contests, problems solved, and a Rating History chart when available |
 | `GET` | `/health` | Health check |
 
-Both image endpoints accept an optional `cache_seconds` (0–86400) that sets the `Cache-Control` max-age on the response.
+Both image endpoints accept `cache_seconds` from `0` to `604800` (7 days). By default, responses stay fresh for 5 minutes in browsers and 1 hour in shared caches such as CDNs. A positive value sets both lifetimes. Caches may serve a complete response for up to one day past expiry while refreshing it or if the refresh fails. Use `0` to skip reading the in-memory cache and receive `Cache-Control: no-store`.
+
+If Codeforces submissions are unavailable, the card omits the solved count and limits cache freshness to 60 seconds.
 
 ## Run locally
 
@@ -47,6 +45,6 @@ curl "http://localhost:8000/badge?user=tourist"
 
 The repo ships with `vercel.json`, which rewrites every request to the Python entry point `api/index.py`. Import the repo into Vercel and it runs as-is.
 
-## Credits
+## License
 
-Adapted from [RedHeadphone/codeforces-readme-stats](https://github.com/RedHeadphone/codeforces-readme-stats) (MIT).
+Distributed under the [MIT License](LICENSE). Adapted from [RedHeadphone/codeforces-readme-stats](https://github.com/RedHeadphone/codeforces-readme-stats).

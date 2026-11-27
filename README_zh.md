@@ -2,23 +2,19 @@
 
 [English](README.md) | 中文
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Vercel](https://img.shields.io/badge/Vercel-deploy-000000?logo=vercel)](https://vercel.com/)
 
-把任意 Codeforces 用户的数据渲染成可嵌入的 SVG——紧凑的 rating 徽章，或一张完整的资料卡。不需要 token，数据来自 Codeforces 公开 API。
+将 Codeforces 用户的数据渲染成可嵌入的 SVG rating 徽章或资料卡。数据来自 Codeforces 公开 API，无需 token。
 
 ## 效果
-
-徽章——可直接嵌入 Markdown：
 
 ![badge](assets/badge.svg)
 
 ```markdown
 ![](https://<your-deployment>.vercel.app/badge?user=<handle>)
 ```
-
-资料卡：
 
 ![card](assets/card.png)
 
@@ -27,10 +23,12 @@
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | `GET` | `/badge?user=<handle>` | shields 风格的 rating 徽章（SVG）|
-| `GET` | `/card?user=<handle>` | 资料卡：rating、max rating、rank、rated contests、problems solved（SVG）|
+| `GET` | `/card?user=<handle>` | SVG 资料卡，展示 rating、历史最高 rating、段位、计分比赛场次、解题数，有历史记录时显示 Rating History 图表 |
 | `GET` | `/health` | 健康检查 |
 
-两个图片接口都接受可选的 `cache_seconds`（0–86400），用于设置响应的 `Cache-Control` 缓存时长。
+两个图片接口的 `cache_seconds` 可设为 `0` 至 `604800`（7 天）。省略时，浏览器缓存默认 5 分钟，CDN 等共享缓存默认 1 小时。正值同时设置两者的缓存时长。刷新期间或刷新出错时，缓存可以继续提供完整的响应，最晚到过期后 24 小时。设为 `0` 会跳过服务端内存缓存的读取，并返回 `Cache-Control: no-store`。
+
+Codeforces 提交记录暂时不可用时，资料卡会省略解题数，缓存时长最多为 60 秒。
 
 ## 本地运行
 
@@ -47,6 +45,6 @@ curl "http://localhost:8000/badge?user=tourist"
 
 仓库自带 `vercel.json`，会把所有请求重写到 Python 函数入口 `api/index.py`。把仓库导入 Vercel 即可。
 
-## 致谢
+## 许可协议
 
-改编自 [RedHeadphone/codeforces-readme-stats](https://github.com/RedHeadphone/codeforces-readme-stats)（MIT）。
+本项目采用 [MIT 许可协议](LICENSE)，改编自 [RedHeadphone/codeforces-readme-stats](https://github.com/RedHeadphone/codeforces-readme-stats)。

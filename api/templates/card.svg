@@ -106,6 +106,10 @@
       gap: 12px;
     }
 
+    .stats.has-chart {
+      grid-template-columns: 120px minmax(0, 1fr);
+    }
+
     .stat {
       padding: 14px 16px;
       border-radius: 10px;
@@ -133,6 +137,13 @@
     .stat-value.highlight {
       color: {{ rankColor }};
     }
+
+    .rating-history {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      padding: 14px 10px 8px;
+      gap: 3px;
+    }
   </style>
   <g>
     <rect x="0.5" y="0.5" id="background" />
@@ -146,7 +157,7 @@
               <rect x="22" y="10.125" width="7" height="14" rx="2" fill="#F44336" />
               <rect x="11" width="7" height="24.125" rx="2" fill="#2196F3" />
             </svg>
-            <span class="brand-name">CodeForces</span>
+            <span class="brand-name">Codeforces</span>
           </div>
           <span class="rank-badge">{{ rank }}</span>
         </div>
@@ -160,10 +171,10 @@
           {% endif %}
           <div class="profile-info">
             <span class="profile-name">{{ name }}</span>
-            <span class="profile-meta">{{ contestsCount }} rated contests · {{ problemsSolved }} problems solved</span>
+            <span class="profile-meta">{{ contestsCount }} rated contests{% if problemsSolved is not none %} · {{ problemsSolved }} problems solved{% endif %}</span>
           </div>
         </div>
-        <div class="stats">
+        <div class="stats{% if chart %} has-chart{% endif %}">
           <div class="stat">
             <span class="stat-label">Rating</span>
             <span class="stat-value highlight">{{ rating }}</span>
@@ -172,14 +183,44 @@
             <span class="stat-label">Max Rating</span>
             <span class="stat-value highlight">{{ maxRating }}</span>
           </div>
-          <div class="stat">
-            <span class="stat-label">Rated Contests</span>
-            <span class="stat-value">{{ contestsCount }}</span>
+          {% if chart %}
+          <div class="stat rating-history">
+            <span class="stat-label">Rating History</span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 {{ chart.width }} 118"
+              role="img" aria-label="{{ name }} rating history">
+              <defs>
+                <linearGradient id="rating-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#{{ theme.title_color }}" stop-opacity=".18" />
+                  <stop offset="1" stop-color="#{{ theme.title_color }}" stop-opacity=".015" />
+                </linearGradient>
+              </defs>
+              <g fill="none" stroke="#{{ theme.border_color }}" stroke-width=".8">
+                {% for y, label in chart.ticks %}
+                <path d="M{{ chart.left }} {{ y }}H{{ chart.right }}" />
+                {% endfor %}
+                <path d="M{{ chart.left }} {{ chart.bottom }}H{{ chart.right }}" />
+              </g>
+              {% if chart.start_x != chart.end_x %}
+              <path d="M{{ chart.points }} L{{ chart.end_x }},{{ chart.bottom }} H{{ chart.start_x }} Z"
+                fill="url(#rating-fill)" />
+              {% endif %}
+              {% if chart.points %}
+              <polyline points="{{ chart.points }}" fill="none" stroke="#{{ theme.title_color }}"
+                stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" />
+              {% endif %}
+              <circle cx="{{ chart.end_x }}" cy="{{ chart.end_y }}" r="3"
+                fill="#{{ theme.title_color }}" stroke="#{{ theme.bg_color }}" stroke-width="1.2" />
+              <g fill="#8b919d" font-size="10">
+                {% for y, label in chart.ticks %}
+                <text x="0" y="{{ y + 3.2 }}">{{ label }}</text>
+                {% endfor %}
+                {% for x, label, anchor in chart.dates %}
+                <text x="{{ x }}" y="114" text-anchor="{{ anchor }}">{{ label }}</text>
+                {% endfor %}
+              </g>
+            </svg>
           </div>
-          <div class="stat">
-            <span class="stat-label">Problems Solved</span>
-            <span class="stat-value">{{ problemsSolved }}</span>
-          </div>
+          {% endif %}
         </div>
       </div>
     </foreignObject>

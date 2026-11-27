@@ -1,19 +1,80 @@
-"""Codeforces API client helpers."""
+"""Fetch and cache Codeforces data for the SVG endpoints."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
-from typing import Any, Dict, Iterable, Optional
+import re
+from collections import OrderedDict
+from time import monotonic
+from typing import Any
 
 import httpx
 from fastapi import HTTPException
 
 
 CF_BASE_URL = "https://codeforces.com/api"
+HANDLE_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+CACHE_TTL_SECONDS = 300
+CACHE_MAX_ENTRIES = 256
+AVATAR_HOSTS = {"userpic.codeforces.org", "codeforces.com", "codeforces.org"}
+AVATAR_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+AVATAR_MAX_BYTES = 256 * 1024
+
+_http_client: httpx.AsyncClient | None = None
+_cache: OrderedDict[tuple[str, str], tuple[float, dict[str, Any]]] = OrderedDict()
 
 
-def rating_color(rating: Optional[int]) -> str:
+def validate_handle(user: str) -> str:
+    handle = user.strip()
+    if not HANDLE_PATTERN.fullmatch(handle):
+        raise HTTPException(400, detail="Invalid Codeforces handle")
+    return handle
+
+
+def create_http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=10, follow_redirects=False)
+
+
+def get_http_client() -> httpx.AsyncClient:
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = create_http_client()
+    return _http_client
+
+
+async def close_http_client() -> None:
+    global _http_client
+    client = _http_client
+    _http_client = None
+    if client is not None:
+        await client.aclose()
+
+
+def clear_cache() -> None:
+    _cache.clear()
+
+
+def _get_cached(key: tuple[str, str]) -> dict[str, Any] | None:
+    entry = _cache.get(key)
+    if entry is None:
+        return None
+    expires_at, payload = entry
+    if expires_at <= monotonic():
+        del _cache[key]
+        return None
+    _cache.move_to_end(key)
+    return payload
+
+
+def _store_cached(key: tuple[str, str], payload: dict[str, Any]) -> None:
+    _cache[key] = (monotonic() + CACHE_TTL_SECONDS, payload)
+    _cache.move_to_end(key)
+    if len(_cache) > CACHE_MAX_ENTRIES:
+        _cache.popitem(last=False)
+
+
+def rating_color(rating: int | None) -> str:
     value = rating or 0
     if value < 1200:
         return "#8b898b"
@@ -34,13 +95,7 @@ def rating_color(rating: Optional[int]) -> str:
     return "#ff0000"
 
 
-def capitalize_words(text: Optional[str]) -> str:
-    if not text:
-        return "Unrated"
-    return " ".join(word.capitalize() for word in str(text).split())
-
-
-def count_unique_accepted(submissions: Iterable[Dict[str, Any]]) -> int:
+def count_unique_accepted(submissions: list[dict[str, Any]]) -> int:
     solved = set()
     for submission in submissions:
         if submission.get("verdict") != "OK":
@@ -50,122 +105,162 @@ def count_unique_accepted(submissions: Iterable[Dict[str, Any]]) -> int:
         index = problem.get("index")
         if contest_id is None or index is None:
             continue
-        solved.add(f"{contest_id}-{index}")
+        solved.add((contest_id, index))
     return len(solved)
 
 
-def normalize_avatar_url(raw_url: Optional[str]) -> Optional[str]:
-    if not raw_url:
+def normalize_avatar_url(raw_url: str | None) -> str | None:
+    if not isinstance(raw_url, str) or not raw_url:
         return None
-    url = str(raw_url)
-    if url.startswith("//"):
-        return f"https:{url}"
-    if url.startswith("/"):
-        return f"https://codeforces.com{url}"
-    return url
+    if raw_url.startswith("//"):
+        return f"https:{raw_url}"
+    if raw_url.startswith("/"):
+        return f"https://codeforces.com{raw_url}"
+    return raw_url
 
 
 async def fetch_avatar_data(
-    client: httpx.AsyncClient, raw_url: Optional[str]
-) -> Optional[str]:
-    url = normalize_avatar_url(raw_url)
-    if not url:
-        return None
-    try:
-        response = await client.get(url)
-        response.raise_for_status()
-    except httpx.HTTPStatusError:
-        return None
-    except httpx.RequestError:
-        return None
+    client: httpx.AsyncClient, *raw_urls: str | None
+) -> str | None:
+    tried_urls = set()
+    for raw_url in raw_urls:
+        url = normalize_avatar_url(raw_url)
+        if url is None:
+            continue
+        try:
+            avatar_url = httpx.URL(url)
+        except httpx.InvalidURL:
+            continue
+        if avatar_url.scheme != "https" or avatar_url.host not in AVATAR_HOSTS:
+            continue
 
-    content_type = response.headers.get("Content-Type", "image/jpeg")
-    try:
-        encoded = base64.b64encode(response.content).decode("ascii")
-    except Exception:
-        return None
-    return f"data:{content_type};base64,{encoded}"
+        candidates = [avatar_url]
+        if avatar_url.host == "userpic.codeforces.org":
+            # The main site can serve the same image when the image host fails.
+            candidates.append(
+                avatar_url.copy_with(
+                    host="codeforces.com",
+                    port=None,
+                    raw_path=b"/userpic.codeforces.org" + avatar_url.raw_path,
+                )
+            )
 
+        for candidate in candidates:
+            if candidate in tried_urls:
+                continue
+            tried_urls.add(candidate)
 
-def _failed_comment(response: httpx.Response) -> str:
-    try:
-        body = response.json()
-    except ValueError:
-        return ""
-    return body.get("comment", "") if isinstance(body, dict) else ""
+            try:
+                async with client.stream("GET", candidate, follow_redirects=False) as response:
+                    content_type = response.headers.get("content-type", "").split(";", 1)[0]
+                    content_type = content_type.strip().lower()
+                    if not response.is_success or content_type not in AVATAR_MIME_TYPES:
+                        continue
+
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        if len(body) + len(chunk) > AVATAR_MAX_BYTES:
+                            break
+                        body.extend(chunk)
+                    else:
+                        if body:
+                            encoded = base64.b64encode(body).decode("ascii")
+                            return f"data:{content_type};base64,{encoded}"
+            except httpx.RequestError:
+                continue
+    return None
 
 
 async def _cf_request(
-    client: httpx.AsyncClient, endpoint: str, params: Dict[str, Any]
-) -> Any:
+    client: httpx.AsyncClient, endpoint: str, params: dict[str, str]
+) -> list[dict[str, Any]]:
     try:
         response = await client.get(f"{CF_BASE_URL}/{endpoint}", params=params)
-        response.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        if "not found" in _failed_comment(exc.response).lower():
-            raise HTTPException(status_code=404, detail="User not found") from exc
-        raise HTTPException(status_code=502, detail="Codeforces API error") from exc
+    except httpx.TimeoutException as exc:
+        raise HTTPException(504, detail="Codeforces API timed out") from exc
     except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail="Could not reach Codeforces") from exc
+        raise HTTPException(502, detail="Could not reach Codeforces") from exc
 
-    data = response.json()
-    if not isinstance(data, dict) or data.get("status") != "OK":
-        comment = (data.get("comment") or "") if isinstance(data, dict) else ""
-        if "not found" in comment.lower():
-            raise HTTPException(status_code=404, detail="User not found")
-        raise HTTPException(status_code=502, detail="Codeforces API error")
-    return data.get("result")
+    check_user_not_found = endpoint == "user.info" and response.status_code in (400, 404)
+    if not response.is_success and not check_user_not_found:
+        raise HTTPException(502, detail="Codeforces API error")
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HTTPException(502, detail="Invalid Codeforces API response") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(502, detail="Invalid Codeforces API response")
+    if not response.is_success or data.get("status") != "OK":
+        comment = data.get("comment")
+        if endpoint == "user.info" and isinstance(comment, str) and "not found" in comment.lower():
+            raise HTTPException(404, detail="User not found")
+        raise HTTPException(502, detail="Codeforces API error")
+
+    result = data.get("result")
+    if not isinstance(result, list) or any(not isinstance(item, dict) for item in result):
+        raise HTTPException(502, detail="Invalid Codeforces API response")
+    return result
 
 
-async def fetch_cf_user(handle: str) -> Dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10) as client:
-        result = await _cf_request(client, "user.info", {"handles": handle})
+async def fetch_cf_user(handle: str, *, refresh: bool = False) -> dict[str, Any]:
+    key = ("user", handle.lower())
+    cached = None if refresh else _get_cached(key)
+    if cached is not None:
+        return cached
+
+    result = await _cf_request(get_http_client(), "user.info", {"handles": handle})
     if not result:
-        raise HTTPException(status_code=404, detail="User not found")
-    return result[0]
+        raise HTTPException(404, detail="User not found")
+
+    info = result[0]
+    canonical_handle = info.get("handle")
+    if not isinstance(canonical_handle, str) or not HANDLE_PATTERN.fullmatch(canonical_handle):
+        raise HTTPException(502, detail="Invalid Codeforces user info")
+    _store_cached(key, info)
+    return info
 
 
-async def fetch_user_stats(handle: str) -> Dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10) as client:
-        info_task = _cf_request(client, "user.info", {"handles": handle})
-        rating_task = _cf_request(client, "user.rating", {"handle": handle})
-        status_task = _cf_request(client, "user.status", {"handle": handle})
-        info_result, rating_result, status_result = await asyncio.gather(
-            info_task, rating_task, status_task
-        )
+async def fetch_problems_solved(client: httpx.AsyncClient, handle: str) -> int | None:
+    try:
+        submissions = await _cf_request(client, "user.status", {"handle": handle})
+    except HTTPException:
+        return None
+    return count_unique_accepted(submissions)
 
-        if not info_result:
-            raise HTTPException(status_code=404, detail="User not found")
 
-        info = info_result[0]
+async def fetch_user_stats(handle: str, *, refresh: bool = False) -> dict[str, Any]:
+    key = ("stats", handle.lower())
+    cached = None if refresh else _get_cached(key)
+    if cached is not None:
+        return cached
 
-        avatar_data = await fetch_avatar_data(
-            client, info.get("titlePhoto") or info.get("avatar")
-        )
+    info = await fetch_cf_user(handle, refresh=refresh)
+    canonical_handle = info["handle"]
+    avatar_urls = (info.get("avatar"), info.get("titlePhoto"))
+    client = get_http_client()
+    rating_history, problems_solved, avatar = await asyncio.gather(
+        _cf_request(client, "user.rating", {"handle": canonical_handle}),
+        fetch_problems_solved(client, canonical_handle),
+        fetch_avatar_data(client, *avatar_urls),
+    )
 
     first_name = info.get("firstName") or ""
     last_name = info.get("lastName") or ""
-    full_name = f"{first_name} {last_name}".strip()
-
-    rating = info.get("rating") or 0
-    max_rating = info.get("maxRating") or 0
-    rank = capitalize_words(info.get("rank"))
-    max_rank = capitalize_words(info.get("maxRank"))
-
-    contests_count = len(rating_result or [])
-    submissions = status_result or []
-    submission_count = len(submissions)
-    problems_solved = count_unique_accepted(submissions)
-    return {
-        "handle": handle,
-        "full_name": full_name,
-        "rating": rating,
-        "max_rating": max_rating,
-        "rank": rank,
-        "max_rank": max_rank,
-        "contests_count": contests_count,
+    rank = info.get("rank") or "Unrated"
+    degraded = problems_solved is None or (avatar is None and any(avatar_urls))
+    stats = {
+        "handle": canonical_handle,
+        "full_name": f"{first_name} {last_name}".strip(),
+        "rating": info.get("rating"),
+        "max_rating": info.get("maxRating"),
+        "rank": rank.title(),
+        "contests_count": len(rating_history),
+        "rating_history": rating_history,
         "problems_solved": problems_solved,
-        "submissions": submission_count,
-        "avatar": avatar_data,
+        "avatar": avatar,
+        "degraded": degraded,
     }
-
+    if not degraded:
+        _store_cached(key, stats)
+    return stats
